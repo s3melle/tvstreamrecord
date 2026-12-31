@@ -97,10 +97,26 @@ SONDE = int(os.environ.get("REC_SONDE", "20"))
 MAX_RELANCES = int(os.environ.get("REC_RELANCES", "5"))
 
 
+def options_hls():
+    """Segments sans extension reconnue (URL réécrites par un proxy: ...ts%3Fm%3D...): les ffmpeg
+    récents refusent la playlist sans -extension_picky 0. Option donnée seulement si elle existe."""
+    if ".m3u8" not in url.lower():
+        return []
+    try:
+        p = subprocess.run([FFMPEG, "-hide_banner", "-h", "demuxer=hls"],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return ["-extension_picky", "0"] if "extension_picky" in p.stdout else []
+
+
+HLS = options_hls()
+
+
 def lire_flux():
     """Liste des flux de la source (ffprobe), ou RuntimeError."""
     try:
-        p = subprocess.run([FFPROBE, "-v", "error", "-show_streams", "-of", "json", url],
+        p = subprocess.run([FFPROBE, "-v", "error"] + HLS + ["-show_streams", "-of", "json", url],
                            capture_output=True, text=True, timeout=90)
     except subprocess.TimeoutExpired:
         raise RuntimeError("ffprobe a dépassé 90 s")
@@ -149,7 +165,7 @@ def preparer(streams):
             groups[key] = s
     audios = sorted(groups.values(), key=lambda s: s["index"])
 
-    cmd = [FFMPEG, "-hide_banner", "-nostdin", "-loglevel", "warning", "-i", url,
+    cmd = [FFMPEG, "-hide_banner", "-nostdin", "-loglevel", "warning"] + HLS + ["-i", url,
            "-map", "0:%d" % video["index"]]
     for s in audios:
         cmd += ["-map", "0:%d" % s["index"]]
